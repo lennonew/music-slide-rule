@@ -26,7 +26,7 @@ Karplus-Strong synthesized pluck of that note or the whole row.
 
 ## Requirements
 
-- Windows (the app uses `winsound` for playback)
+- Windows for audio playback (`winsound`; Linux/macOS builds run silently)
 - Python 3.10+
 - [`customtkinter`](https://pypi.org/project/customtkinter/) (`pip install -r requirements.txt`)
 
@@ -46,9 +46,40 @@ pyinstaller --noconfirm music-slide-rule.spec   # -> dist/MusicalSlideRule.exe
 ```
 
 The spec embeds `assets/icon.ico` as the executable icon and bundles
-`assets/icon.png` for the window icon at runtime. Pushing a `v*` tag also
-builds it via GitHub Actions (`.github/workflows/release.yml`) and attaches
-the exe to the release.
+`assets/icon.png` for the window icon at runtime.
+
+> **Why PyInstaller?** It was chosen over Nuitka after compatibility
+testing: Nuitka additionally needs a C compiler (and, on Windows,
+Dependency Walker), while PyInstaller works out of the box on all three
+operating systems.
+
+## Release pipeline
+
+Pushing a version tag builds and publishes everything automatically:
+
+```sh
+git tag v1.0.0 && git push origin v1.0.0
+```
+
+The workflow (`.github/workflows/release.yml`) runs three stages, each of
+which must fully succeed before the next begins:
+
+| Stage | What it does |
+| ----- | ------------ |
+| **test** | Runs `tests/test_app.py` on every target OS (Windows x64, Linux x86_64, macOS Apple Silicon + Intel) so a broken build never reaches the release. |
+| **build** | Packages each platform with PyInstaller into an archive containing the executable, LICENSE and README, then uploads it as an artifact. |
+| **release** | Collects all artifacts, writes `SHA256SUMS.txt`, and creates the GitHub Release with auto-generated notes. Because it waits for *every* build leg, a failed architecture yields no release at all — nothing partial is ever published. |
+
+Run the tests yourself any time:
+
+```sh
+python tests/test_app.py           # Windows / macOS
+xvfb-run -a python tests/test_app.py   # Linux (headless display)
+```
+
+Release assets per tag: `MusicalSlideRule-<tag>-windows-x64.zip`,
+`…-linux-x86_64.tar.gz`, `…-macos-apple-silicon.tar.gz`,
+`…-macos-intel.tar.gz`, plus `SHA256SUMS.txt`.
 
 ## Keyboard shortcuts
 
@@ -67,8 +98,9 @@ main.pyw                  # CustomTkinter GUI (entry point)
 music.py                  # music-theory model: keys, scales, chords, cells
 assets/icon.ico           # Windows executable icon
 assets/icon.png           # window/taskbar icon (transparent)
-music-slide-rule.spec     # PyInstaller build configuration
-.github/workflows/release.yml   # tag-triggered Windows release build
+tests/test_app.py           # functional GUI tests (run in CI before packaging)
+music-slide-rule.spec       # PyInstaller build configuration
+.github/workflows/release.yml   # tag-triggered cross-platform release pipeline
 ```
 
 ## License

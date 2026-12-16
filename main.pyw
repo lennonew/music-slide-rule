@@ -36,8 +36,12 @@ import struct
 import sys
 import tempfile
 import tkinter as tk
-import winsound
 from array import array
+
+try:
+    import winsound          # Windows-only playback backend
+except ModuleNotFoundError:  # Linux/macOS builds run silently instead
+    winsound = None          # type: ignore[assignment]
 
 import customtkinter as ctk
 
@@ -587,8 +591,9 @@ class SlideRuleApp:
         for f in freqs:
             buf.extend(self._pluck(f, dur))
             buf.extend(array("h", bytes(2 * int(SAMPLE_RATE * gap))))
-        path = self._write_wav(buf.tobytes())
-        winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC)
+        if winsound is not None:
+            winsound.PlaySound(self._write_wav(buf.tobytes()),
+                               winsound.SND_FILENAME | winsound.SND_ASYNC)
         self._playing = True
         self._play_btn.configure(text="■")
         # Highlight each chip as its note sounds; clear when the row ends.
@@ -783,8 +788,9 @@ class SlideRuleApp:
             return
         buf = array("h")
         buf.extend(self._pluck(freqs[i], NOTE_DUR))
-        winsound.PlaySound(self._write_wav(buf.tobytes()),
-                           winsound.SND_FILENAME | winsound.SND_ASYNC)
+        if winsound is not None:
+            winsound.PlaySound(self._write_wav(buf.tobytes()),
+                               winsound.SND_FILENAME | winsound.SND_ASYNC)
         if self._hl_after is not None:         # cancel a pending fade
             try:
                 self.root.after_cancel(self._hl_after)
