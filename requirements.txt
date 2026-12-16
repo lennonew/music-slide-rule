@@ -1,3 +1,4 @@
 customtkinter>=6.0
-# macOS/Linux playback backend; Windows uses the built-in winsound module.
-simpleaudio>=1.0.4; sys_platform != "win32"
+# macOS/Linux playback backend (PortAudio); Windows uses the built-in winsound.
+sounddevice>=0.5; sys_platform != "win32"
+numpy>=1.26; sys_platform != "win32"        # sounddevice.play() requires it

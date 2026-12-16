@@ -58,13 +58,14 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
-      # System packages must precede pip: simpleaudio compiles against the
-      # PortAudio headers, and Linux runners are headless (Tk needs xvfb).
+      # System packages must precede pip: sounddevice links against the
+      # PortAudio library at runtime, and Linux runners are headless (Tk
+      # needs xvfb).
       - name: Install system packages (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y tk xvfb portaudio19-dev libportaudio2
 
-      # simpleaudio links against PortAudio, which macOS runners lack by
+      # sounddevice links against PortAudio, which macOS runners lack by
       # default; PyInstaller then bundles it into the frozen app.
       - name: Install system packages (macOS)
         if: runner.os == 'macOS'
@@ -111,7 +112,7 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
-      # simpleaudio links against PortAudio; installing it before pip lets
+      # sounddevice links against PortAudio; installing it before pip lets
       # the source build succeed and PyInstaller bundle libportaudio.
       - name: Install system packages (Linux)
         if: runner.os == 'Linux'

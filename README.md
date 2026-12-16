@@ -26,7 +26,7 @@ Karplus-Strong synthesized pluck of that note or the whole row.
 
 ## Requirements
 
-- Audio playback via `winsound` (Windows) or `simpleaudio` (macOS/Linux)
+- Audio playback via `winsound` (Windows) or `sounddevice` (macOS/Linux)
 - Python 3.10+
 - [`customtkinter`](https://pypi.org/project/customtkinter/) (`pip install -r requirements.txt`)
 

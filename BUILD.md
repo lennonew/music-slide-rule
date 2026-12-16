@@ -4,8 +4,8 @@
 
 - Python 3.10+ (tested on 3.12 and 3.15)
 - [`customtkinter`](https://pypi.org/project/customtkinter/): `pip install -r requirements.txt`
-- Audio: `winsound` on Windows (built in, no install needed); `simpleaudio`
-  on macOS/Linux, which needs a C compiler and the system PortAudio library
+- Audio: `winsound` on Windows (built in, no install needed); `sounddevice`
+  on macOS/Linux, which uses the system PortAudio library
   (`brew install portaudio` / `apt install libportaudio2`)
 
 ## Running from source
@@ -56,7 +56,7 @@ dist/MusicalSlideRule.exe        # Windows: window opens with the app icon
 
 - The window title and taskbar/Explorer icon should show the app artwork.
 - Click chips and press ▶ to confirm audio (all platforms now sound;
-  `simpleaudio` needs the system PortAudio library on Linux).
+  `sounddevice` needs the system PortAudio library on Linux).
 - On GitHub-hosted runners the same checks happen automatically: the test
   stage runs `tests/test_app.py` on all six targets, and the build stage
   validates that each executable exists and is non-empty before packaging.

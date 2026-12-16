@@ -66,7 +66,7 @@ they stay correct for future releases automatically.
 
 ## Known platform limitations
 
-- **Audio**: playback uses `winsound` on Windows and `simpleaudio`
+- **Audio**: playback uses `winsound` on Windows and `sounddevice`
   (PortAudio) elsewhere, so all six targets produce sound. Headless CI
   runners have no audio device; the app degrades to silent there by design.
 - **WSL audio**: WSL distros expose sound via a PulseAudio server, but
