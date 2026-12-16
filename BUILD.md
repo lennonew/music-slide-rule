@@ -16,7 +16,7 @@ Run `python main.pyw` from a shell when you want tracebacks and console output.
 
 ## Tests
 
-The functional suite drives the real GUI headlessly — window build, all 92
+The functional suite drives the real GUI headlessly: window build, all 92
 rows rendered in three keys, search, key cycling, playback synthesis and the
 speed control:
 
@@ -41,7 +41,7 @@ configuration for every platform:
 - bundles `assets/icon.png` (plus customtkinter's theme data) so the window
   icon resolves at runtime from source *and* frozen (`asset_path()` in
   [main.pyw](main.pyw) switches between `sys._MEIPASS` and the script folder);
-- builds a windowed one-file app — no console, matching the `.pyw` entry point.
+- builds a windowed one-file app with no console, matching the `.pyw` entry point.
 
 ## Testing the generated executable
 
@@ -53,7 +53,7 @@ dist/MusicalSlideRule.exe        # Windows: window opens with the app icon
 ```
 
 - The window title and taskbar/Explorer icon should show the app artwork.
-- Click chips and press ▶ to confirm audio (Windows only — Linux/macOS
+- Click chips and press ▶ to confirm audio (Windows only; Linux/macOS
   builds run silently by design).
 - On GitHub-hosted runners the same checks happen automatically: the test
   stage runs `tests/test_app.py` on all six targets, and the build stage

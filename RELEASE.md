@@ -8,14 +8,14 @@ git tag v1.0.0 && git push origin v1.0.0
 
 Pushing any `v*` tag triggers the pipeline in
 [.github/workflows/release.yml](.github/workflows/release.yml). Nothing else
-needs to be done — the release is created automatically when every build
+needs to be done. The release is created automatically when every build
 succeeds.
 
 ## Monitoring GitHub Actions
 
 - Open the **Actions** tab of the repository and select the *Release* run to
   watch each stage (test → build → release) live.
-- A failed leg can be re-run from its run page (**Re-run failed jobs**) —
+- A failed leg can be re-run from its run page (**Re-run failed jobs**);
   successful legs are not repeated.
 - The release only appears once *all six* build legs have succeeded; a red
   ✗ anywhere means nothing was published yet.
@@ -31,7 +31,7 @@ Each stage must fully succeed before the next begins:
 | **release** | `ubuntu-24.04` | Downloads all artifacts, writes `SHA256SUMS.txt`, creates the GitHub Release with auto-generated notes and attaches every archive plus the checksums. |
 
 Because `release` waits for *every* build leg, a failed or missing
-architecture yields no release at all — an arch is never claimed unless its
+architecture yields no release at all. An arch is never claimed unless its
 build succeeded, and nothing partial is ever published.
 
 ## Build targets
@@ -60,7 +60,7 @@ they stay correct for future releases automatically.
   ```
 
   ```powershell
-  # Windows PowerShell — compare against SHA256SUMS.txt manually, or:
+  # Windows PowerShell: compare against SHA256SUMS.txt manually, or:
   Get-FileHash .\MusicSlideRule-v1.0.0-windows-x64.zip -Algorithm SHA256
   ```
 
@@ -70,8 +70,8 @@ they stay correct for future releases automatically.
   Linux/macOS builds run fully but silently (chips still highlight).
 - **Fonts**: the UI requests Segoe UI; other platforms fall back to their
   default font.
-- **macOS Intel**: GitHub retires the Intel macOS runner image in fall 2027 —
-  when that happens, drop the `macos-intel` matrix leg (noted inline).
+- **macOS Intel**: GitHub retires the Intel macOS runner image in fall 2027.
+  When that happens, drop the `macos-intel` matrix leg (noted inline).
 - **Runner labels** verified December 2026: `macos-13` retired Dec 2025 and
   `macos-14` Nov 2026, hence `macos-15` / `macos-15-intel`.
 
@@ -83,6 +83,6 @@ they stay correct for future releases automatically.
   with version comments (checkout v5.1.0, setup-python v5.6.0,
   upload-artifact v4.6.2, download-artifact v4.3.0). Bump them deliberately.
 - **Python version** is pinned once via the workflow-level `PYTHON_VERSION`
-  env var — change it there only.
+  env var; change it there only.
 - Validate workflow edits locally with
   [actionlint](https://github.com/rhysd/actionlint) before pushing tags.
