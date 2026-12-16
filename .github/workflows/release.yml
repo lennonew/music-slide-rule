@@ -1,0 +1,37 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Build Windows executable
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt pyinstaller
+
+      # music-slide-rule.spec embeds assets/icon.ico as the exe icon and
+      # bundles assets/icon.png for the window icon at runtime.
+      - name: Build with PyInstaller
+        run: pyinstaller --noconfirm music-slide-rule.spec
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            dist/MusicalSlideRule.exe \
+            --title "Musical Slide Rule ${GITHUB_REF_NAME#v}" \
+            --generate-notes
