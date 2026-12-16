@@ -550,7 +550,8 @@ class SlideRuleApp:
                                winsound.SND_FILENAME | winsound.SND_ASYNC)
         elif sd is not None:
             try:
-                sd.play(data, SAMPLE_RATE)    # plays straight from memory
+                # sounddevice wants an array/numpy buffer, not raw bytes.
+                sd.play(array("h", data), SAMPLE_RATE)  # from memory
             except Exception:                 # e.g. headless runner, no device
                 pass
 

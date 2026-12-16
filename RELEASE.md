@@ -73,7 +73,9 @@ they stay correct for future releases automatically.
   PortAudio speaks ALSA. Install `libasound2-plugins` and point ALSA at
   pulse (`~/.asoundrc`: `pcm.!default { type pulse }`). The Linux build
   deliberately uses the *system* libasound (not a bundled copy) so newer
-  distros' plugin modules resolve correctly.
+  distros' plugin modules resolve correctly. Audio under WSLg can sound
+  slightly crackly because it crosses an RDP hop into Windows; the native
+  Windows and macOS builds are unaffected.
 - **Fonts**: the UI requests Segoe UI; other platforms fall back to their
   default font.
 - **macOS Intel**: GitHub retires the Intel macOS runner image in fall 2027.
