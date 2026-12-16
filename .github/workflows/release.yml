@@ -1,13 +1,14 @@
-# Release pipeline for Musical Slide Rule.
+# Release pipeline for Music Slide Rule.
 #
 # Usage: push a version tag to publish -- e.g.
 #     git tag v1.0.0 && git push origin v1.0.0
 #
 # Pipeline stages (each must fully succeed before the next runs):
-#   1. test    -- functional GUI tests on every target OS (no display needed
-#                 beyond xvfb on Linux).
-#   2. build   -- PyInstaller one-file builds per platform/arch, packaged into
-#                 archives with the executable + LICENSE + README.
+#   1. test    -- functional GUI tests on every target OS/arch (no display
+#                 needed beyond xvfb on Linux).
+#   2. build   -- PyInstaller one-file builds per platform, packaged into
+#                 archives named MusicSlideRule-<tag>-<target>.<ext> with the
+#                 executable + LICENSE + README.
 #   3. release -- collects ALL artifacts, writes SHA256SUMS.txt and creates
 #                 the GitHub Release.  Because it needs every build leg, a
 #                 failed or missing architecture never yields a partial
@@ -15,7 +16,7 @@
 #
 # Packaging tool: PyInstaller (chosen over Nuitka after compatibility
 # testing -- Nuitka additionally requires a C compiler and, on Windows,
-# Dependency Walker; PyInstaller works out of the box on all three OSes).
+# Dependency Walker; PyInstaller works out of the box on all targets).
 # The build configuration lives in music-slide-rule.spec, which embeds
 # assets/icon.ico as the exe icon and bundles assets/icon.png for the
 # runtime window icon.
@@ -32,21 +33,28 @@ permissions:
 
 env:
   PYTHON_VERSION: "3.12"
+  PROJECT_NAME: MusicSlideRule     # archive prefix, per the naming convention
 
 jobs:
-  # -- stage 1: functional tests on every target OS -------------------------
+  # -- stage 1: functional tests on every target -----------------------------
   test:
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
-      fail-fast: false        # report every OS, not just the first failure
+      fail-fast: false        # report every platform, not just the first failure
       matrix:
-        os: [windows-2025, ubuntu-24.04, macos-15, macos-15-intel]
+        os:
+          - windows-2025       # Windows x64
+          - windows-11-arm     # Windows ARM64
+          - ubuntu-24.04       # Linux x86_64
+          - ubuntu-24.04-arm   # Linux ARM64
+          - macos-15           # macOS Apple Silicon (ARM64)
+          - macos-15-intel     # macOS Intel x86_64
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
@@ -67,11 +75,11 @@ jobs:
             python tests/test_app.py
           fi
 
-  # -- stage 2: build + archive per platform ---------------------------------
+  # -- stage 2: build + archive per platform ----------------------------------
   build:
     name: Build (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
-    needs: test               # no packaging until every OS passes its tests
+    needs: test               # no packaging until every platform passes its tests
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -79,20 +87,20 @@ jobs:
         include:
           - target: windows-x64
             os: windows-2025
-            archive_ext: zip
-          - target: linux-x86_64
+          - target: windows-arm64
+            os: windows-11-arm
+          - target: linux-x64
             os: ubuntu-24.04
-            archive_ext: tar.gz
-          - target: macos-arm64        # Apple Silicon
+          - target: linux-arm64
+            os: ubuntu-24.04-arm
+          - target: macos-intel        # GitHub retires the Intel macOS image
+            os: macos-15-intel         # in fall 2027; drop this leg then.
+          - target: macos-arm64
             os: macos-15
-            archive_ext: tar.gz
-          - target: macos-x86_64       # Intel ("where supported": GitHub's
-            os: macos-15-intel         #  Intel image is retired fall 2027)
-            archive_ext: tar.gz
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
@@ -104,39 +112,53 @@ jobs:
       - name: Build with PyInstaller
         run: pyinstaller --noconfirm music-slide-rule.spec
 
+      - name: Validate build output
+        shell: bash
+        run: |
+          ls -la dist/
+          exe=$(ls dist/MusicalSlideRule*)     # .exe on Windows, bare elsewhere
+          test -s "$exe" || { echo "::error::empty or missing executable"; exit 1; }
+          echo "OK: $exe ($(wc -c < "$exe") bytes)"
+
       - name: Package archive (Windows)
-        if: matrix.target == 'windows-x64'
+        if: runner.os == 'Windows'
         shell: pwsh
         env:
           VERSION: ${{ github.ref_name }}
+          TARGET: ${{ matrix.target }}
         run: |
           New-Item -ItemType Directory stage | Out-Null
           Copy-Item dist/MusicalSlideRule.exe, LICENSE, README.md stage/
           Compress-Archive -Path stage/* `
-            -DestinationPath "MusicalSlideRule-$env:VERSION-windows-x64.zip"
+            -DestinationPath "$env:PROJECT_NAME-$env:VERSION-$env:TARGET.zip"
 
-      - name: Package archive (Unix)
-        if: runner.os != 'Windows'
+      - name: Package archive (Linux)
+        if: runner.os == 'Linux'
         shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
           mkdir stage
           cp dist/MusicalSlideRule LICENSE README.md assets/icon.png stage/
-          target="${{ matrix.target }}"
-          case "$target" in
-            linux-*)  arch="linux-x86_64" ;;
-            macos-arm64)  arch="macos-apple-silicon" ;;
-            macos-x86_64) arch="macos-intel" ;;
-          esac
-          tar -czf "MusicalSlideRule-${GITHUB_REF_NAME}-${arch}.tar.gz" \
-            -C stage .
+          tar -czf "$PROJECT_NAME-$GITHUB_REF_NAME-$TARGET.tar.gz" -C stage .
 
-      - uses: actions/upload-artifact@v4
+      - name: Package archive (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          mkdir stage
+          cp dist/MusicalSlideRule LICENSE README.md assets/icon.png stage/
+          zip -q -r "$PROJECT_NAME-$GITHUB_REF_NAME-$TARGET.zip" stage
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: ${{ matrix.target }}
-          path: MusicalSlideRule-*.*
+          path: MusicSlideRule-*
           if-no-files-found: error    # fail loudly on an empty archive set
 
-  # -- stage 3: checksums + GitHub Release -----------------------------------
+  # -- stage 3: checksums + GitHub Release ------------------------------------
   release:
     name: Publish GitHub Release
     needs: build               # waits for ALL matrix legs; any failure
@@ -146,7 +168,7 @@ jobs:
     permissions:
       contents: write          # create the release + upload assets
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with:
           path: dist
           merge-multiple: true
@@ -154,7 +176,7 @@ jobs:
       - name: Generate SHA256 checksums
         working-directory: dist
         run: |
-          sha256sum MusicalSlideRule-* > SHA256SUMS.txt
+          sha256sum MusicSlideRule-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Create GitHub release
@@ -164,5 +186,5 @@ jobs:
         run: |
           gh release create "${GITHUB_REF_NAME}" \
             dist/MusicalSlideRule-* dist/SHA256SUMS.txt \
-            --title "Musical Slide Rule ${GITHUB_REF_NAME#v}" \
+            --title "Music Slide Rule ${GITHUB_REF_NAME#v}" \
             --generate-notes

@@ -1,4 +1,4 @@
-# Building Musical Slide Rule
+# Building Music Slide Rule
 
 ## Prerequisites
 
@@ -42,6 +42,22 @@ configuration for every platform:
   icon resolves at runtime from source *and* frozen (`asset_path()` in
   [main.pyw](main.pyw) switches between `sys._MEIPASS` and the script folder);
 - builds a windowed one-file app — no console, matching the `.pyw` entry point.
+
+## Testing the generated executable
+
+After a local build, check that the standalone package works without a
+Python installation on PATH:
+
+```sh
+dist/MusicalSlideRule.exe        # Windows: window opens with the app icon
+```
+
+- The window title and taskbar/Explorer icon should show the app artwork.
+- Click chips and press ▶ to confirm audio (Windows only — Linux/macOS
+  builds run silently by design).
+- On GitHub-hosted runners the same checks happen automatically: the test
+  stage runs `tests/test_app.py` on all six targets, and the build stage
+  validates that each executable exists and is non-empty before packaging.
 
 ### Why PyInstaller and not Nuitka?
 
