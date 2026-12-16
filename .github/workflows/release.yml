@@ -61,10 +61,17 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      # Linux runners are headless; Tk needs a virtual display there.
-      - name: Install Tk + xvfb (Linux)
+      # Linux runners are headless; Tk needs a virtual display there, and
+      # simpleaudio compiles against / links to the system PortAudio.
+      - name: Install Tk + xvfb + PortAudio (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y tk xvfb
+        run: sudo apt-get update && sudo apt-get install -y tk xvfb portaudio19-dev libportaudio2
+
+      # simpleaudio links against PortAudio, which macOS runners lack by
+      # default; PyInstaller then bundles it into the frozen app.
+      - name: Install PortAudio (macOS)
+        if: runner.os == 'macOS'
+        run: brew install portaudio
 
       - name: Run application tests
         shell: bash
@@ -106,6 +113,12 @@ jobs:
 
       - name: Install dependencies
         run: pip install -r requirements.txt pyinstaller
+
+      # simpleaudio links against PortAudio; installing it here lets
+      # PyInstaller find and bundle libportaudio into the frozen app.
+      - name: Install PortAudio (macOS)
+        if: runner.os == 'macOS'
+        run: brew install portaudio
 
       # The spec embeds the exe icon, bundles the PNG for the window icon,
       # and collects customtkinter's theme data -- one config for all OSes.

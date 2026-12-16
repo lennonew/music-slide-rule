@@ -66,8 +66,9 @@ they stay correct for future releases automatically.
 
 ## Known platform limitations
 
-- **Audio**: playback uses `winsound`, so only Windows builds produce sound;
-  Linux/macOS builds run fully but silently (chips still highlight).
+- **Audio**: playback uses `winsound` on Windows and `simpleaudio`
+  (PortAudio) elsewhere, so all six targets produce sound. Headless CI
+  runners have no audio device; the app degrades to silent there by design.
 - **Fonts**: the UI requests Segoe UI; other platforms fall back to their
   default font.
 - **macOS Intel**: GitHub retires the Intel macOS runner image in fall 2027.

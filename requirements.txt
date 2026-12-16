@@ -1,1 +1,3 @@
 customtkinter>=6.0
+# macOS/Linux playback backend; Windows uses the built-in winsound module.
+simpleaudio>=1.0.4; sys_platform != "win32"

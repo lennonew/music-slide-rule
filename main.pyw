@@ -20,8 +20,9 @@ Keyboard: ``Up`` / ``Down`` move through scales & chords, ``Left`` / ``Right``
 change the key, ``Ctrl+B`` toggles the sidebar, ``Ctrl+F`` jumps to search.
 Everything on screen is derived from :mod:`music` at run time.
 
-The ▶ button next to a row's title plays that scale (or chord) ascending via
-:mod:`winsound`, highlighting each note chip as it sounds; a slider at the
+The ▶ button next to a row's title plays that scale (or chord) ascending
+(:mod:`winsound` on Windows, :mod:`simpleaudio` elsewhere), highlighting each
+note chip as it sounds; a slider at the
 right of that row sets playback speed (0.5×–2×); click again to stop.
 Clicking any chip on the track plucks just that note and lights it while it
 rings.
@@ -39,9 +40,14 @@ import tkinter as tk
 from array import array
 
 try:
-    import winsound          # Windows-only playback backend
-except ModuleNotFoundError:  # Linux/macOS builds run silently instead
+    import winsound          # preferred playback backend on Windows
+except ModuleNotFoundError:
     winsound = None          # type: ignore[assignment]
+
+try:
+    import simpleaudio as sa  # macOS/Linux playback backend (PortAudio)
+except Exception:             # no audio device or missing shared library
+    sa = None                 # type: ignore[assignment]
 
 import customtkinter as ctk
 
@@ -159,6 +165,7 @@ class SlideRuleApp:
         self._hl_after: str | None = None     # pending single-note fade timer
         self._wav_pool: list[str] = []        # rotating temp-file pool
         self._wav_i = 0
+        self._play_obj = None                 # active simpleaudio playback
 
         root.title("Musical Slide Rule")
         w, h = 1060, 680
@@ -531,6 +538,23 @@ class SlideRuleApp:
             f.write(wav)
         return path
 
+    def _play_async(self, data: bytes) -> None:
+        """Play 16-bit mono samples asynchronously on any platform.
+
+        Windows uses ``winsound`` (which needs a file, hence the temp-file
+        pool); macOS/Linux use ``simpleaudio``, which plays straight from
+        memory.  If neither backend is available -- or no audio device exists,
+        as on headless CI runners -- playback degrades to silent.
+        """
+        if winsound is not None:
+            winsound.PlaySound(self._write_wav(data),
+                               winsound.SND_FILENAME | winsound.SND_ASYNC)
+        elif sa is not None:
+            try:
+                self._play_obj = sa.play_buffer(data, 1, 2, SAMPLE_RATE)
+            except Exception:                 # e.g. headless runner, no device
+                self._play_obj = None
+
     @staticmethod
     def _pluck(freq: float, dur: float) -> array:
         """Karplus-Strong plucked string, voiced for a warm tone.
@@ -591,9 +615,7 @@ class SlideRuleApp:
         for f in freqs:
             buf.extend(self._pluck(f, dur))
             buf.extend(array("h", bytes(2 * int(SAMPLE_RATE * gap))))
-        if winsound is not None:
-            winsound.PlaySound(self._write_wav(buf.tobytes()),
-                               winsound.SND_FILENAME | winsound.SND_ASYNC)
+        self._play_async(buf.tobytes())
         self._playing = True
         self._play_btn.configure(text="■")
         # Highlight each chip as its note sounds; clear when the row ends.
@@ -630,6 +652,12 @@ class SlideRuleApp:
         self._play_i = None
         if winsound is not None:
             winsound.PlaySound(None, winsound.SND_PURGE)
+        elif self._play_obj is not None:
+            try:
+                self._play_obj.stop()
+            except Exception:
+                pass
+            self._play_obj = None
         if hasattr(self, "_play_btn") and self._play_btn.winfo_exists():
             self._play_btn.configure(text="▶")
         self._draw_track()
@@ -789,9 +817,7 @@ class SlideRuleApp:
             return
         buf = array("h")
         buf.extend(self._pluck(freqs[i], NOTE_DUR))
-        if winsound is not None:
-            winsound.PlaySound(self._write_wav(buf.tobytes()),
-                               winsound.SND_FILENAME | winsound.SND_ASYNC)
+        self._play_async(buf.tobytes())
         if self._hl_after is not None:         # cancel a pending fade
             try:
                 self.root.after_cancel(self._hl_after)
