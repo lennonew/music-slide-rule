@@ -628,7 +628,8 @@ class SlideRuleApp:
         self._after_ids.clear()
         self._playing = False
         self._play_i = None
-        winsound.PlaySound(None, winsound.SND_PURGE)
+        if winsound is not None:
+            winsound.PlaySound(None, winsound.SND_PURGE)
         if hasattr(self, "_play_btn") and self._play_btn.winfo_exists():
             self._play_btn.configure(text="▶")
         self._draw_track()

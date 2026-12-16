@@ -37,6 +37,12 @@ def load_main():
 
 
 def run_tests() -> None:
+    # Windows consoles default to cp1252, which cannot encode the ♯/♭ glyphs
+    # the app prints; force UTF-8 so test output never dies on encoding.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
     m = load_main()
 
     import customtkinter as ctk
