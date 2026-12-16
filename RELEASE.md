@@ -69,6 +69,11 @@ they stay correct for future releases automatically.
 - **Audio**: playback uses `winsound` on Windows and `simpleaudio`
   (PortAudio) elsewhere, so all six targets produce sound. Headless CI
   runners have no audio device; the app degrades to silent there by design.
+- **WSL audio**: WSL distros expose sound via a PulseAudio server, but
+  PortAudio speaks ALSA. Install `libasound2-plugins` and point ALSA at
+  pulse (`~/.asoundrc`: `pcm.!default { type pulse }`). The Linux build
+  deliberately uses the *system* libasound (not a bundled copy) so newer
+  distros' plugin modules resolve correctly.
 - **Fonts**: the UI requests Segoe UI; other platforms fall back to their
   default font.
 - **macOS Intel**: GitHub retires the Intel macOS runner image in fall 2027.

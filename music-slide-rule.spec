@@ -25,6 +25,11 @@ a = Analysis(
     excludes=[],
     noarchive=False,
 )
+# Use the *system* ALSA library on Linux instead of bundling CI's copy:
+# distros with a newer alsa-lib (e.g. Ubuntu 26.04) load pulse-plugin modules
+# that require newer symbol versions than the bundled libasound provides.
+a.binaries = [b for b in a.binaries if not str(b[0]).endswith("libasound.so.2")]
+
 pyz = PYZ(a.pure)
 
 exe = EXE(
