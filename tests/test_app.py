@@ -126,8 +126,15 @@ def run_tests() -> None:
     assert not app._playing, "space again should stop playback"
     # While typing in the search box, space must fall through to the entry.
     app._search_entry.focus_set()
-    root.update()
-    assert app._typing_in_box() and app._on_space(None) is None
+    for _ in range(50):                    # headless CI windows may never be
+        root.update()                      # key, so focus can lag event turns
+        if app._typing_in_box():
+            break
+    else:
+        app._search_entry.focus_force()    # force it regardless of window state
+        root.update()
+    assert app._typing_in_box(), "search entry should hold focus"
+    assert app._on_space(None) is None, "space in the search box types a space"
     print("PASS  space play/pause (+ types while searching)")
 
     # Number keys pluck individual notes: 1 = first note, 0 = tenth.
