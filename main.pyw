@@ -27,8 +27,8 @@ The ▶ button next to a row's title plays that scale (or chord)
 note chip as it sounds; a slider at the right of that row sets playback speed
 (0.5×–2×); click again to stop.  Two more toggles sit beside ▶: **↕** plays
 the row up *and back down* (how scales are actually practised), and **⟳**
-loops the row until stopped.  Chord rows strum -- all notes sound within
-~30 ms of each other instead of arpeggiating one by one.  Clicking any chip
+loops the row until stopped.  Chord rows strum -- notes sweep in ~60 ms
+steps instead of arpeggiating one by one.  Clicking any chip
 on the track plucks just that note and lights it while it rings.
 """
 from __future__ import annotations
@@ -65,7 +65,7 @@ SAMPLE_RATE = 44_100   # Hz for the synthesized playback buffer
 NOTE_DUR = 0.42        # seconds per note when playing a row (pluck ring-out)
 NOTE_GAP = 0.05        # silence between notes
 PLAY_LEAD_MS = 60      # highlights trail the audible onset by this much
-STRUM_S = 0.03         # seconds between chord-note onsets when strumming
+STRUM_S = 0.06         # seconds between chord-note onsets when strumming
 LOOP_PAUSE_MS = 400    # breath between looped repetitions
 
 # Chord codes that must keep their lowercase form after title-casing.
@@ -750,7 +750,11 @@ class SlideRuleApp:
         the previous -- a strummed chord.  Per-note gain is scaled down so the
         summed plucks stay inside int16 range."""
         n = max(1, len(freqs))
-        total = int(SAMPLE_RATE * (step_s * (n - 1) + dur))
+        # Size the buffer from each note's actual placement: truncating the
+        # summed duration can leave the last pluck one sample short of room
+        # (int(a)+int(b) > int(a+b)), which raised IndexError and silenced
+        # playback for dense chords like the 13th.
+        total = int((n - 1) * SAMPLE_RATE * step_s) + int(SAMPLE_RATE * dur)
         acc = [0.0] * total
         scale = min(1.0, 3.0 / n)
         for i, f in enumerate(freqs):
@@ -770,8 +774,8 @@ class SlideRuleApp:
         the samples are wrapped in a minimal RIFF/WAVE header and written to a
         temp file (reused across plays) before being handed to the sound card.
 
-        Chord rows strum (all notes within ~30 ms of each other); scale rows
-        arpeggiate note by note.  With ↕ on, the sequence goes up then back
+        Chord rows strum (notes sweep in ~60 ms steps, slow enough that each
+        pluck reads as its own event); scale rows arpeggiate note by note.  With ↕ on, the sequence goes up then back
         down; with ⟳ on, playback restarts after a short pause instead of
         stopping.
         """

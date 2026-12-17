@@ -193,11 +193,18 @@ def run_tests() -> None:
     buf = app._strum_buffer(app._note_freqs(chord_row, chord_root), 0.42, 0.03)
     expected = int(44100 * (0.03 * (len(chord_row.pattern) - 1) + 0.42))
     assert abs(len(buf) - expected) <= 1, (len(buf), expected)
+    # Regression: dense chords (e.g. the six-note 13th) used to overflow the
+    # strum buffer by one sample at some speeds, silencing playback entirely.
+    for i, (r, rt) in enumerate(app._items):
+        if m.SlideRuleApp._is_chord_row(r):
+            for speed in (0.5, 1.0, 2.0):
+                app._strum_buffer(app._note_freqs(r, rt),
+                                  0.42 / speed, 0.03 / speed)
     app._toggle_play()
     root.update()
     assert app._playing
     app._stop_play()
-    print("PASS  chord strumming")
+    print("PASS  chord strumming (all chords x speeds)")
 
     # Sidebar wheel scrolling: ~30 px (one item) per Windows notch,
     # sub-pixel remainders kept for fine trackpad ticks, X11 Button-4/5
