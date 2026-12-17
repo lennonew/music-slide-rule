@@ -19,8 +19,10 @@ Karplus-Strong synthesized pluck of that note or the whole row.
 - **92 scales & chords** grouped into eight sections, with a live search box.
 - **Visual slide rule**: chips are placed by semitone distance, split cells
   (E|F, B|C) share divided boxes, and accidentals stack sharp-over-flat.
-- **Audio playback**: pluck single notes or play whole rows ascending, with
-  per-note chip highlighting and a 0.5×–2× speed control.
+- **Audio playback**: pluck single notes or play whole rows, with per-note
+  chip highlighting and a 0.5×–2× speed control. Two toggles beside ▶ add
+  **↕ up-and-down** practice (the row plays up then back down) and **⟳
+  looping**; chord rows strum their notes together instead of arpeggiating.
 - **Keyboard navigation** throughout; everything on screen is derived from
   the music model at run time (nothing is hard-coded per key).
 
@@ -67,6 +69,8 @@ release), runner/architecture notes and the release asset names.
 | -------- | ------ |
 | `↑` / `↓` | Browse scales & chords |
 | `←` / `→` | Change the key |
+| `Space` | Play/pause the selected scale or chord |
+| `1`–`9`, `0` | Pluck an individual note of the row (1 = first … 0 = tenth) |
 | `Ctrl+B` | Hide/show the sidebar (or click ☰) |
 | `Ctrl+F` | Jump to the search box |
 | `Enter` in search | Open the first match |

@@ -17,15 +17,19 @@ Layout:
   chips, no dragging needed.  Clicking a chip plucks that note.
 
 Keyboard: ``Up`` / ``Down`` move through scales & chords, ``Left`` / ``Right``
-change the key, ``Ctrl+B`` toggles the sidebar, ``Ctrl+F`` jumps to search.
-Everything on screen is derived from :mod:`music` at run time.
+change the key, ``Space`` plays/pauses the selected row, number keys pluck
+individual notes (``1`` = first note … ``0`` = tenth), ``Ctrl+B`` toggles the
+sidebar and ``Ctrl+F`` jumps to search.  Everything on screen is derived from
+:mod:`music` at run time.
 
-The ▶ button next to a row's title plays that scale (or chord) ascending
+The ▶ button next to a row's title plays that scale (or chord)
 (:mod:`winsound` on Windows, :mod:`sounddevice` elsewhere), highlighting each
-note chip as it sounds; a slider at the
-right of that row sets playback speed (0.5×–2×); click again to stop.
-Clicking any chip on the track plucks just that note and lights it while it
-rings.
+note chip as it sounds; a slider at the right of that row sets playback speed
+(0.5×–2×); click again to stop.  Two more toggles sit beside ▶: **↕** plays
+the row up *and back down* (how scales are actually practised), and **⟳**
+loops the row until stopped.  Chord rows strum -- all notes sound within
+~30 ms of each other instead of arpeggiating one by one.  Clicking any chip
+on the track plucks just that note and lights it while it rings.
 """
 from __future__ import annotations
 
@@ -61,6 +65,8 @@ SAMPLE_RATE = 44_100   # Hz for the synthesized playback buffer
 NOTE_DUR = 0.42        # seconds per note when playing a row (pluck ring-out)
 NOTE_GAP = 0.05        # silence between notes
 PLAY_LEAD_MS = 60      # highlights trail the audible onset by this much
+STRUM_S = 0.03         # seconds between chord-note onsets when strumming
+LOOP_PAUSE_MS = 400    # breath between looped repetitions
 
 # Chord codes that must keep their lowercase form after title-casing.
 _CODES = ("Sus4", "Sus2", "7Sus4", "Add9", "Addb9", "Adds9",
@@ -160,9 +166,12 @@ class SlideRuleApp:
         self._no_match: ctk.CTkLabel | None = None
         self._speed = 1.0                     # playback speed multiplier (slider)
         self._playing = False                 # a row is currently sounding
-        self._play_i: int | None = None       # index of the note being played
+        self._active: list[int] | None = None   # semitone offsets sounding now
+        self._updown = False                  # ↕ toggle: play up *and back down*
+        self._loop = False                    # ⟳ toggle: repeat the row
         self._after_ids: list[str] = []       # pending highlight/stop timers
         self._hl_after: str | None = None     # pending single-note fade timer
+        self._wheel_px = 0.0                  # sub-pixel wheel-scroll remainder
         self._wav_pool: list[str] = []        # rotating temp-file pool
         self._wav_i = 0
 
@@ -263,6 +272,9 @@ class SlideRuleApp:
         self.root.bind("<Right>", lambda e: self._cycle_key(1))
         self.root.bind("<Control-b>", lambda e: self._toggle_sidebar())
         self.root.bind("<Control-f>", lambda e: self._focus_search())
+        self.root.bind("<space>", self._on_space)
+        for digit in "0123456789":
+            self.root.bind(digit, lambda e, d=digit: self._play_digit(d))
 
     def _build_sidebar(self) -> None:
         p = PALETTE
@@ -334,8 +346,11 @@ class SlideRuleApp:
                 entries.append((label,
                                 (pretty_title(row) + " " + row.title).lower()))
 
-        hint = ctk.CTkLabel(self._sidebar, text="↑ ↓  browse   ·   ← →  key",
-                            font=F_HINT, text_color=p["muted"])
+        hint = ctk.CTkLabel(
+            self._sidebar,
+            text="↑ ↓  browse   ·   ← →  key\nspace  play/pause   ·   "
+                 "1–0  play notes",
+            font=F_HINT, text_color=p["muted"])
         hint.pack(side="bottom", pady=(8, 10))
 
         # Shown only while a query matches nothing (packed by _apply_filter).
@@ -343,6 +358,7 @@ class SlideRuleApp:
             self._sidebar, text="No matches — try another word.",
             font=F_HINT, text_color=p["muted"])
 
+        self._bind_sidebar_wheel()   # faster wheel scrolling (rebuilt with list)
         self._apply_filter()      # honour an active query after a rebuild
 
     def _apply_filter(self) -> None:
@@ -385,6 +401,70 @@ class SlideRuleApp:
         if not self._sidebar_frame.winfo_ismapped():
             self._toggle_sidebar()
         self._search_entry.focus_set()
+
+    # -- sidebar wheel scrolling ---------------------------------------------------
+
+    def _bind_sidebar_wheel(self) -> None:
+        """Give every widget inside the sidebar our faster wheel handler.
+
+        CTk's own ``MouseWheel`` binding moves only ``delta / 6`` pixels per
+        notch (~20 px on Windows), which crawls through a 90-item list; ours
+        scrolls ~1 item per notch and keeps any sub-pixel remainder for the
+        next event, so high-resolution wheels stay smooth.  Binding each
+        widget directly (and returning ``"break"``) also stops CTk's slower
+        handler from firing on top.
+        """
+        def bind_wheel(w):
+            w.bind("<MouseWheel>", self._wheel_scroll)
+            # X11 reports the wheel as Button-4/5 instead of MouseWheel.
+            w.bind("<Button-4>", lambda e: self._wheel_scroll(e, 120))
+            w.bind("<Button-5>", lambda e: self._wheel_scroll(e, -120))
+            for child in w.winfo_children():
+                bind_wheel(child)
+
+        bind_wheel(self._sidebar)
+
+    def _wheel_scroll(self, event, delta: int | None = None):
+        """Scroll the sidebar by whole pixels.  ``delta`` defaults to the
+        event's own (X11 Button-4/5 events carry none)."""
+        if delta is None:
+            delta = getattr(event, "delta", 0) or 0
+        cv = self._sidebar._parent_canvas
+        top, bottom = cv.yview()
+        span = bottom - top
+        if span >= 1.0:
+            return "break"                    # everything already fits
+        h = max(1, cv.winfo_height())
+        self._wheel_px -= delta / 4.0         # ~30 px per Windows notch (~1 item)
+        step = int(self._wheel_px)
+        self._wheel_px -= step
+        if step:
+            new_top = min(max(top + step / h, 0.0), 1.0 - span)
+            cv.yview_moveto(new_top)
+        return "break"
+
+    # -- keyboard playback ---------------------------------------------------------
+
+    def _typing_in_box(self) -> bool:
+        """True while a text box (the search field) holds keyboard focus, so
+        Space and the number keys type into it instead of playing notes."""
+        w = self.root.focus_get()
+        return isinstance(w, tk.Entry)
+
+    def _on_space(self, event):
+        """``Space`` plays/pauses the selected row -- same as the ▶ button."""
+        if self._typing_in_box():
+            return None                      # type a space in the search box
+        self._toggle_play()
+        return "break"
+
+    def _play_digit(self, digit: str) -> None:
+        """Number keys pluck scale notes one by one: ``1`` plays the first
+        note of the selected row, …, ``9`` the ninth and ``0`` the tenth."""
+        if self._typing_in_box():
+            return None                      # type digits in the search box
+        idx = 9 if digit == "0" else int(digit) - 1
+        self._play_note(idx)
 
     # -- selection ---------------------------------------------------------------
 
@@ -494,11 +574,53 @@ class SlideRuleApp:
             self._speed_label.configure(text=f"{self._speed:.1f}\u00d7")
 
     def _toggle_play(self) -> None:
-        """▶ / ■ button: play the selected row ascending, or stop mid-play."""
+        """▶ / ■ button: play the selected row, or stop mid-play."""
         if self._playing:
             self._stop_play()
         else:
             self._play_scale()
+
+    def _toggle_updown(self) -> None:
+        """↕ button: play the row up *and back down* instead of just up.
+
+        If a row is already sounding it restarts immediately in the new mode.
+        """
+        self._updown = not self._updown
+        if hasattr(self, "_updown_btn") and self._updown_btn.winfo_exists():
+            self._style_toggle(self._updown_btn, self._updown)
+        if self._playing:
+            self._stop_play()
+            self._play_scale()
+
+    def _toggle_loop(self) -> None:
+        """⟳ button: repeat the row until stopped (space or ■ again)."""
+        self._loop = not self._loop
+        if hasattr(self, "_loop_btn") and self._loop_btn.winfo_exists():
+            self._style_toggle(self._loop_btn, self._loop)
+        if self._playing:
+            self._stop_play()
+            self._play_scale()
+
+    @staticmethod
+    def _style_toggle(btn: ctk.CTkButton, active: bool) -> None:
+        """Tint an on/off toggle button with the accent colour while active.
+
+        The hover tint follows the same state: hovering an *active* toggle
+        deepens its accent instead of flipping it to the plain dark hover
+        colour (which made the button look switched off under the cursor).
+        """
+        p = PALETTE
+        if active:
+            btn.configure(fg_color=p["accent"], hover_color="#756EE0",
+                          text_color="#FFFFFF")
+        else:
+            btn.configure(fg_color=p["card"], hover_color=p["hover"],
+                          text_color=p["text"])
+
+    @staticmethod
+    def _is_chord_row(row: music.Row) -> bool:
+        """True for bottom-half chord rows -- those strum, scales arpeggiate."""
+        return any(row is c for c in music.CHORDS)
 
     def _note_freqs(self, row: music.Row, root_note: music.Note) -> list[float]:
         """Frequencies for every note of *row* rooted at *root_note*, ascending.
@@ -556,7 +678,7 @@ class SlideRuleApp:
                 pass
 
     @staticmethod
-    def _pluck(freq: float, dur: float) -> array:
+    def _pluck(freq: float, dur: float, scale: float = 1.0) -> array:
         """Karplus-Strong plucked string, voiced for a warm tone.
 
         The delay line starts with *softened* noise plus a touch of the
@@ -587,7 +709,7 @@ class SlideRuleApp:
             line[idx] = 0.5 * (cur + line[nxt]) * loss
             idx, nxt = nxt, (nxt + 1) % period
         peak = max(abs(v) for v in samples) or 1.0
-        gain = 28_000 / peak                    # even loudness across notes
+        gain = 28_000 * scale / peak            # even loudness across notes
         fade_in = int(SAMPLE_RATE * 0.003)      # ~3 ms de-click ramps
         fade_out = min(n // 2, int(SAMPLE_RATE * 0.01))
         out = array("h")
@@ -600,39 +722,98 @@ class SlideRuleApp:
             out.append(max(-32_768, min(32_767, int(v * gain * env))))
         return out
 
+    def _play_sequence(self, row: music.Row,
+                       root_note: music.Note) -> list[float]:
+        """Frequencies in playback order.  With the ↕ toggle on, the row goes
+        up *and back down*: the top note sounds once at the turn, then the
+        descent repeats it (C4→C5, C5→…→C4)."""
+        freqs = self._note_freqs(row, root_note)
+        if self._updown and len(freqs) > 1:
+            return list(freqs) + list(reversed(freqs[:-1]))
+        return list(freqs)
+
+    def _play_offsets(self, row: music.Row,
+                      root_note: music.Note) -> list[int]:
+        """Semitone offset of every note in playback order -- mirrors
+        :meth:`_play_sequence`, so chip highlights follow the audible notes on
+        the descent too (an index-based lookup would run past ``row.pattern``
+        and mislabel them all as the octave chip)."""
+        base = [row.pattern[i] if i < len(row.pattern) else 12
+                for i in range(len(self._note_freqs(row, root_note)))]
+        if self._updown and len(base) > 1:
+            return base + list(reversed(base[:-1]))
+        return base
+
+    def _strum_buffer(self, freqs: list[float], dur: float,
+                      step_s: float) -> array:
+        """Mix *freqs* into one buffer with each note starting ``step_s`` after
+        the previous -- a strummed chord.  Per-note gain is scaled down so the
+        summed plucks stay inside int16 range."""
+        n = max(1, len(freqs))
+        total = int(SAMPLE_RATE * (step_s * (n - 1) + dur))
+        acc = [0.0] * total
+        scale = min(1.0, 3.0 / n)
+        for i, f in enumerate(freqs):
+            pluck = self._pluck(f, dur, scale=scale)
+            start = int(i * SAMPLE_RATE * step_s)
+            for j, v in enumerate(pluck):
+                acc[start + j] += v
+        out = array("h")
+        for v in acc:
+            out.append(max(-32_768, min(32_767, int(v))))
+        return out
+
     def _play_scale(self) -> None:
         """Synthesise the whole row into a WAV file and play it asynchronously.
 
         ``winsound`` cannot play *asynchronously* from an in-memory buffer, so
         the samples are wrapped in a minimal RIFF/WAVE header and written to a
         temp file (reused across plays) before being handed to the sound card.
+
+        Chord rows strum (all notes within ~30 ms of each other); scale rows
+        arpeggiate note by note.  With ↕ on, the sequence goes up then back
+        down; with ⟳ on, playback restarts after a short pause instead of
+        stopping.
         """
         row, root_note = self._items[self._sel]
-        freqs = self._note_freqs(row, root_note)
+        seq = self._play_sequence(row, root_note)
         dur = NOTE_DUR / self._speed          # the speed slider scales timing
         gap = NOTE_GAP / self._speed
-        buf = array("h")
-        for f in freqs:
-            buf.extend(self._pluck(f, dur))
-            buf.extend(array("h", bytes(2 * int(SAMPLE_RATE * gap))))
+        if self._is_chord_row(row):
+            step_s = STRUM_S / self._speed
+            buf = self._strum_buffer(seq, dur, step_s)
+            total_ms = int((step_s * (len(seq) - 1) + dur) * 1000)
+            # Every chip lights together once the chord sounds.
+            offsets = self._play_offsets(row, root_note)
+            self._after_ids.append(self.root.after(
+                PLAY_LEAD_MS, lambda: self._set_active(offsets)))
+        else:
+            buf = array("h")
+            for f in seq:
+                buf.extend(self._pluck(f, dur))
+                buf.extend(array("h", bytes(2 * int(SAMPLE_RATE * gap))))
+            total_ms = len(seq) * int((dur + gap) * 1000)
+            # Highlight each chip as its note sounds; clear when the row ends.
+            # The lead keeps highlights aligned with the audible onset despite
+            # the sound device's start-up latency.
+            step_ms = int((dur + gap) * 1000)
+            for i, off in enumerate(self._play_offsets(row, root_note)):
+                self._after_ids.append(self.root.after(
+                    PLAY_LEAD_MS + i * step_ms,
+                    lambda off=off: self._set_active([off])))
         self._play_async(buf.tobytes())
         self._playing = True
         self._play_btn.configure(text="■")
-        # Highlight each chip as its note sounds; clear when the row ends.
-        # The lead keeps highlights aligned with the audible onset despite
-        # the sound device's start-up latency.
-        step_ms = int((dur + gap) * 1000)
-        for i in range(len(freqs)):
+        end_ms = PLAY_LEAD_MS + total_ms + 120
+        if self._loop:
             self._after_ids.append(self.root.after(
-                PLAY_LEAD_MS + i * step_ms, lambda i=i: self._set_play_i(i)))
-        self._after_ids.append(self.root.after(
-            PLAY_LEAD_MS + len(freqs) * step_ms + 120, self._stop_play))
+                end_ms + LOOP_PAUSE_MS, self._play_scale))
+        else:
+            self._after_ids.append(self.root.after(end_ms, self._stop_play))
 
-    def _set_play_i(self, i: int) -> None:
-        """Mark note *i* as the sounding one and redraw its chip highlighted."""
-        if not self._playing:
-            return
-        self._play_i = i
+    def _set_active(self, offsets: list[int]) -> None:
+        """Highlight the chips at these semitone offsets and redraw."""
+        self._active = offsets
         self._draw_track()
 
     def _stop_play(self) -> None:
@@ -649,7 +830,7 @@ class SlideRuleApp:
                 pass                          # already fired
         self._after_ids.clear()
         self._playing = False
-        self._play_i = None
+        self._active = None
         if winsound is not None:
             winsound.PlaySound(None, winsound.SND_PURGE)
         elif sd is not None:
@@ -684,8 +865,29 @@ class SlideRuleApp:
             fg_color=p["card"], hover_color=p["hover"], text_color=p["text"],
             border_width=1, border_color=p["border"], corner_radius=8,
             cursor="hand2")
-        self._play_btn.pack(side="left", padx=(0, 12))
+        self._play_btn.pack(side="left", padx=(0, 8))
         self._play_btn.bind("<ButtonRelease-1>", lambda e: self._toggle_play())
+
+        # ↕ up-and-down toggle + ⟳ loop toggle, tinted while active.
+        self._updown_btn = ctk.CTkButton(
+            title_row, width=42, text="↕", font=("Segoe UI", 15),
+            fg_color=p["card"], hover_color=p["hover"], text_color=p["text"],
+            border_width=1, border_color=p["border"], corner_radius=8,
+            cursor="hand2")  # hover tint is state-aware via _style_toggle
+        self._updown_btn.pack(side="left", padx=(0, 8))
+        self._updown_btn.bind("<ButtonRelease-1>",
+                              lambda e: self._toggle_updown())
+        self._style_toggle(self._updown_btn, self._updown)
+
+        self._loop_btn = ctk.CTkButton(
+            title_row, width=42, text="⟳", font=("Segoe UI", 15),
+            fg_color=p["card"], hover_color=p["hover"], text_color=p["text"],
+            border_width=1, border_color=p["border"], corner_radius=8,
+            cursor="hand2")  # hover tint is state-aware via _style_toggle
+        self._loop_btn.pack(side="left", padx=(0, 12))
+        self._loop_btn.bind("<ButtonRelease-1>", lambda e: self._toggle_loop())
+        self._style_toggle(self._loop_btn, self._loop)
+
         ctk.CTkLabel(title_row, text=name.strip(), font=F_TITLE,
                      text_color=p["text"], anchor="w"
                      ).pack(side="left", fill="x")
@@ -722,9 +924,11 @@ class SlideRuleApp:
         cv.bind("<ButtonRelease-1>", self._click_track)
         cv.bind("<Motion>", self._hover_cursor)
 
-        hint = ctk.CTkLabel(wrap,
-                            text="click a square to play its note",
-                            font=F_HINT, text_color=p["muted"])
+        hint = ctk.CTkLabel(
+            wrap,
+            text="click a square (or press 1–0) to play its note · "
+                 "space plays the whole row",
+            font=F_HINT, text_color=p["muted"])
         hint.pack(anchor="e", pady=(6, 0))
 
         self._draw_track()
@@ -822,7 +1026,8 @@ class SlideRuleApp:
                 self.root.after_cancel(self._hl_after)
             except ValueError:
                 pass
-        self._play_i = i
+        off = row.pattern[i] if i < len(row.pattern) else 12
+        self._active = [off]
         self._draw_track()
         self._hl_after = self.root.after(
             int(NOTE_DUR * 1000) + 80, self._fade_highlight)
@@ -831,7 +1036,7 @@ class SlideRuleApp:
         """A single-note highlight dims once its pluck has rung out."""
         self._hl_after = None
         if not self._playing:                  # row playback owns it otherwise
-            self._play_i = None
+            self._active = None
             self._draw_track()
 
     # -- drawing ------------------------------------------------------------------
@@ -851,13 +1056,8 @@ class SlideRuleApp:
         max_off = max((c.offset + (1 if c.split else 0) for c in cells),
                       default=0)
 
-        # semitone offset of the note currently sounding, for highlighting
-        active: int | None = None
-        if self._play_i is not None:
-            if self._play_i < len(row.pattern):
-                active = row.pattern[self._play_i]
-            else:
-                active = 12                   # the octave-repeat chip
+        # semitone offsets of the notes currently sounding, for highlighting
+        active_set = set(self._active) if self._active else None
 
         # -- rule body -------------------------------------------------------------
         _round_rect(cv, 10, 26, w - 10, h - 26, 14,
@@ -881,9 +1081,9 @@ class SlideRuleApp:
         for cell in cells:
             x1 = X(cell.offset)
             is_root = cell.offset == 0 and not cell.split
-            is_active = (active is not None and
-                         (cell.offset == active or
-                          (cell.split and cell.offset + 1 == active)))
+            is_active = (active_set is not None and
+                         (cell.offset in active_set or
+                          (cell.split and cell.offset + 1 in active_set)))
             if is_active:
                 fill, outline, text_col = p["accent"], "#FFFFFF", "#FFFFFF"
             elif is_root:
