@@ -1,0 +1,176 @@
+# Release pipeline for Musical Slide Rule.
+#
+# Triggered by pushing a version tag (``v*``).  Every target platform is
+# tested, linted and type-checked, then built with PyInstaller, then the
+# *packaged executable* is smoke-run (``--smoke`` builds the whole UI and
+# exits) so a published artefact is proven to start, not merely to exist.
+# The publish job waits for every build job, so a failed test or build can
+# never accidentally produce a release, and it uploads the renamed
+# per-platform artefacts plus a SHA-256 checksums file with release notes
+# extracted from CHANGELOG.md.
+#
+#   * ci.yml owns push/PR testing on every platform.
+#   * release.yml owns tag-triggered building and publishing.
+#
+# They never overlap: ci.yml runs on branches, release.yml runs on tags.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read          # per-job; publish elevates to write
+
+env:
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false        # report every platform, not just the first failure
+      matrix:
+        os:
+          - windows-2025       # Windows x64
+          - windows-11-arm     # Windows ARM64
+          - ubuntu-24.04       # Linux x86_64
+          - ubuntu-24.04-arm   # Linux ARM64
+          - macos-15           # macOS Apple Silicon (ARM64)
+          - macos-15-intel     # macOS Intel x86_64
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      # A tag must match the version the project claims to be, or the
+      # release notes and metadata would disagree with the artefact.
+      - name: Verify the tag matches the project version
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          version="$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")"
+          if [ "$tag" != "$version" ]; then
+            echo "::error::Tag v$tag does not match pyproject.toml version $version"
+            exit 1
+          fi
+          echo "Tag v$tag matches pyproject.toml version $version."
+
+      # System packages must precede pip: sounddevice links against the
+      # PortAudio library, and Linux runners are headless (Tk needs xvfb).
+      - name: Install system packages (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y tk xvfb portaudio19-dev libportaudio2
+
+      - name: Install system packages (macOS)
+        if: runner.os == 'macOS'
+        run: brew install portaudio
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt pyinstaller pytest pytest-cov ruff mypy
+
+      - name: Lint (ruff)
+        run: ruff check .
+
+      - name: Type check (mypy)
+        run: mypy .
+
+      - name: Run tests
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then xvfb-run -a python -m pytest
+          else python -m pytest; fi
+
+      - name: Build the executable (PyInstaller)
+        run: pyinstaller --noconfirm music-slide-rule.spec
+
+      - name: Smoke-test the packaged executable
+        shell: bash
+        run: |
+          # --smoke builds the whole UI, verifies the essentials and exits;
+          # a non-zero exit fails the release, so every published artefact
+          # is proven to start on its platform.
+          exe="dist/MusicalSlideRule"
+          [ "$RUNNER_OS" = "Windows" ] && exe="$exe.exe"
+          if [ "$RUNNER_OS" = "Linux" ]; then xvfb-run -a "$exe" --smoke
+          else "$exe" --smoke; fi
+
+      - name: Rename the artefact for its platform and checksum it
+        shell: bash
+        run: |
+          ext=""
+          [ "$RUNNER_OS" = "Windows" ] && ext=".exe"
+          os="$(echo "$RUNNER_OS" | tr '[:upper:]' '[:lower:]')"
+          arch="$(echo "$RUNNER_ARCH" | tr '[:upper:]' '[:lower:]')"
+          name="MusicalSlideRule-${GITHUB_REF_NAME#v}-${os}-${arch}${ext}"
+          src="dist/MusicalSlideRule${ext}"
+          # An empty or missing build must fail here, not publish silently.
+          [ -s "$src" ] || { echo "::error::Build artefact $src missing or empty"; exit 1; }
+          mv "$src" "dist/$name"
+          (cd dist && sha256sum "$name" > "$name.sha256")
+          echo "Built dist/$name"
+          cat "dist/$name.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.os }}
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: Publish the GitHub release
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+
+      # Every platform's artefacts land in one folder for the release.
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+
+      - name: Write SHA-256 checksums and release notes
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          # One checksums file covering every published artefact.
+          (cd dist && find . -maxdepth 1 -type f ! -name "*.sha256" \
+             -exec sha256sum {} + | sed 's|\./||' | sort > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+          # Release notes: the CHANGELOG section for this exact version,
+          # so the published notes and the changelog can never disagree.
+          awk -v v="$version" '
+            index($0, "## [" v "]") == 1 {flag=1; next}
+            /^## \[/ {flag=0}
+            flag
+          ' CHANGELOG.md > release-notes.md
+          [ -s release-notes.md ] || {
+            echo "::error::CHANGELOG.md has no section for v$version"; exit 1; }
+
+      - name: Create or update the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Re-running the pipeline on an existing tag must not fail: the
+          # release is created the first time, then its notes and artefacts
+          # are refreshed on later runs.
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" \
+              --title "Musical Slide Rule ${GITHUB_REF_NAME}" \
+              --notes-file release-notes.md \
+              dist/*
+            exit 0
+          fi
+          gh release edit "$GITHUB_REF_NAME" \
+            --title "Musical Slide Rule ${GITHUB_REF_NAME}" \
+            --notes-file release-notes.md
+          gh release upload "$GITHUB_REF_NAME" dist/* --clobber

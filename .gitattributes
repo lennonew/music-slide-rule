@@ -1,0 +1,8 @@
+# Line endings and binary files.
+#
+# Keep LF inside the repository so diffs stay clean on every platform,
+# and mark the binary assets so Git never tries to normalise them.
+* text=auto
+*.png binary
+*.ico binary
+*.mid binary

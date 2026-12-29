@@ -1,0 +1,12 @@
+# Dependabot keeps dependencies current: weekly checks for the Python
+# packages in pyproject.toml and for the pinned GitHub Actions.
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"

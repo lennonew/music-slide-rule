@@ -1,0 +1,114 @@
+# Project metadata, test and lint configuration for Music Slide Rule.
+#
+# Canonical test command (from the repository root):
+#
+#     python -m pytest
+#
+# Every tests/test_*.py file is also standalone (plain asserts, no runner
+# needed) and can be run directly:  python tests/test_music_model.py
+# The two entry points execute exactly the same checks.
+
+[project]
+name = "music-slide-rule"
+version = "1.0.0"
+description = "A desktop recreation of an interactive music-theory slide rule"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+keywords = [
+    "music",
+    "music-theory",
+    "scales",
+    "chords",
+    "slide-rule",
+    "ear-training",
+    "education",
+    "customtkinter",
+]
+dependencies = [
+    "customtkinter>=6.0",
+    # The circle-of-keys dial icon is drawn at runtime with Pillow.
+    "pillow>=10",
+    # macOS/Linux playback backend (PortAudio); Windows uses winsound.
+    "sounddevice>=0.5; sys_platform != 'win32'",
+    # sounddevice.play() requires numpy on non-Windows backends.
+    "numpy>=1.26; sys_platform != 'win32'",
+]
+
+[project.optional-dependencies]
+# Developer tools: `pip install -r requirements.txt -e .[dev]` or just
+# `pip install pytest ruff mypy`.
+dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.8", "mypy>=1.13"]
+# Optional MIDI keyboard input: the app imports python-rtmidi defensively
+# (midi.input_available()), so everything works without it; this extra
+# only adds live note-in from a MIDI keyboard when the user wants it.
+midi = ["python-rtmidi>=1.5"]
+
+[project.urls]
+Repository = "https://github.com/lennonew/music-slide-rule"
+Issues = "https://github.com/lennonew/music-slide-rule/issues"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# The suites are script-style: each check_* function is one independent
+# check, so pytest reports failures per check rather than per file.
+python_functions = ["check_*"]
+# Coverage of the pure modules (the music model, the audio engine, the
+# MIDI writer and the language tables) rides along with every canonical
+# `python -m pytest` run.  main.pyw is exercised by the GUI suite
+# but not coverage-tracked: it is imported under a synthetic module name.
+addopts = "--cov=music --cov=audio --cov=i18n --cov=midi --cov-report=term"
+
+[tool.coverage.report]
+# Meaningful, not arbitrary: these modules are pure calculations and the
+# suite exercises them end to end, so a high floor is honest.  Raise it
+# deliberately when tests are added; never lower it to silence a gap.
+skip_covered = true
+exclude_lines = [
+    "pragma: no cover",
+    "if TYPE_CHECKING",
+    "raise ValueError\\(self\\.pc\\)",
+]
+
+[tool.ruff]
+line-length = 80
+target-version = "py310"
+# Ruff's default file list misses .pyw, so the GUI module would never
+# be linted otherwise.
+include = ["*.py", "*.pyw"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+# i18n.py is mostly translation data: long translated strings stay on one
+# line so each language remains diffable against its EN counterpart.
+"i18n.py" = ["E501"]
+# main.pyw's explanatory comment blocks run wide; reflowing them would
+# churn the file (and its prose) for nothing.
+"main.pyw" = ["E501"]
+# The test suites import support first (it puts the repo root on sys.path),
+# which isort's alphabetical order would undo.
+"tests/*.py" = ["I001"]
+
+[tool.mypy]
+python_version = "3.10"
+check_untyped_defs = true
+# main.pyw is Tk-heavy and only partially annotated; the pure model and
+# engine modules are held to the full standard.  main.pyw is type-checked
+# too (mypy accepts the .pyw extension) but tolerates missing stubs for
+# customtkinter, which ships no type information.
+[[tool.mypy.overrides]]
+module = "customtkinter"
+ignore_missing_imports = true
+
+# sounddevice ships no type information; it is imported defensively in
+# audio.py (absent on Windows, where winsound is used instead).
+# python-rtmidi ships no type information; it is imported defensively in
+# midi.py (optional input, absent on machines without the package).
+[[tool.mypy.overrides]]
+module = "rtmidi"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "sounddevice"
+ignore_missing_imports = true

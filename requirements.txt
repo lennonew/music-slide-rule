@@ -1,0 +1,5 @@
+customtkinter>=6.0
+pillow>=10                        # the circle-of-keys dial icon is drawn at runtime with Pillow
+# macOS/Linux playback backend (PortAudio); Windows uses the built-in winsound.
+sounddevice>=0.5; sys_platform != "win32"
+numpy>=1.26; sys_platform != "win32"        # sounddevice.play() requires it
