@@ -116,7 +116,7 @@ jobs:
           echo "Built dist/$name"
           cat "dist/$name.sha256"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dist-${{ matrix.os }}
           path: dist/
