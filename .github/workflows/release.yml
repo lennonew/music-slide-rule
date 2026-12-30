@@ -160,17 +160,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Release title: the first stable release carries the subtitle;
+          # every later release keeps the plain "Musical Slide Rule vX" form.
+          title="Musical Slide Rule ${GITHUB_REF_NAME}"
+          if [ "${GITHUB_REF_NAME#v}" = "1.0.0" ]; then
+            title="$title — First Stable Release"
+          fi
           # Re-running the pipeline on an existing tag must not fail: the
           # release is created the first time, then its notes and artefacts
           # are refreshed on later runs.
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release create "$GITHUB_REF_NAME" \
-              --title "Musical Slide Rule ${GITHUB_REF_NAME}" \
+              --title "$title" \
               --notes-file release-notes.md \
               dist/*
             exit 0
           fi
           gh release edit "$GITHUB_REF_NAME" \
-            --title "Musical Slide Rule ${GITHUB_REF_NAME}" \
+            --title "$title" \
             --notes-file release-notes.md
           gh release upload "$GITHUB_REF_NAME" dist/* --clobber
