@@ -72,7 +72,6 @@ sidebar, slide rule, quiz pools and MIDI export all read from the model.
 - Plain functions and small classes; no framework beyond CustomTkinter.
 - Comments explain *why*, not *what*. The codebase leans on them heavily;
   please keep that up.
-- English (New Zealand) spelling in prose and comments.
 
 ## Reporting bugs
 
